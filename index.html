@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Majuro Transport Model</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif}
+#app{display:flex;flex-direction:column;height:100vh;padding:12px 16px}
+#ctrl{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.nav{padding:6px 20px;border-radius:20px;border:1.5px solid #CBD5E1;font-size:13px;font-weight:500;cursor:pointer;background:transparent;color:#1E293B;transition:background .15s}
+.nav:hover{background:#F1F5F9}
+.nav:disabled{opacity:.3;cursor:default}
+#slbl{font-size:12px;color:#64748B;flex:1;min-width:0}
+#dots{display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:#CBD5E1;transition:background .3s;flex-shrink:0}
+.dot.on{background:#1E293B}
+#svg-wrap{flex:1;display:flex;align-items:center;justify-content:center}
+svg{width:100%;height:100%;max-height:calc(100vh - 70px)}
+#hint{font-size:11px;color:#94A3B8;text-align:center;padding-top:4px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="ctrl">
+    <button class="nav" id="bp" onclick="go(-1)" disabled>← Back</button>
+    <span id="slbl"></span>
+    <button class="nav" id="bn" onclick="go(1)">Next →</button>
+    <div id="dots"></div>
+  </div>
+  <div id="svg-wrap">
+    <svg id="sv" viewBox="-20 0 800 490" style="overflow:visible;display:block"></svg>
+  </div>
+  <div id="hint">Use ← → arrow keys or spacebar to navigate</div>
+</div>
+<script>
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' ') go(1);
+  if(e.key==='ArrowLeft') go(-1);
+});
+
+const C={
+  batt:  {f:'#DBEAFE',s:'#1D4ED8',t:'#1e3a8a'},
+  h2:    {f:'#EDE9FE',s:'#7C3AED',t:'#3b0764'},
+  bio:   {f:'#DCFCE7',s:'#15803D',t:'#14532d'},
+  road:  {f:'#FEF9C3',s:'#B45309',t:'#78350f'},
+  boat:  {f:'#FFEDD5',s:'#EA580C',t:'#7c2d12'},
+  cargo: {f:'#FCE7F3',s:'#BE185D',t:'#831843'},
+  fish:  {f:'#FFF1F2',s:'#E11D48',t:'#881337'},
+};
+
+const BW=138,BH=50,VGAP=14;
+const SX=360-BW/2,SY0=28;
+const STOR={
+  batt:{x:SX,y:SY0},
+  h2:  {x:SX,y:SY0+BH+VGAP},
+  bio: {x:SX,y:SY0+2*(BH+VGAP)},
+};
+const STOR_TOP=SY0,STOR_BOT=SY0+2*(BH+VGAP)+BH,STOR_MID=(SY0+SY0+2*(BH+VGAP)+BH)/2;
+const LTX=205-BW/2;
+const LTECH={ev:{x:LTX,y:STOR.batt.y},h2c:{x:LTX,y:STOR.h2.y},bioc:{x:LTX,y:STOR.bio.y},eboat:{x:LTX,y:STOR.batt.y},bboat:{x:LTX,y:STOR.bio.y}};
+const RTX=530-BW/2;
+const RTECH={h2ship:{x:RTX,y:STOR.h2.y},biship:{x:RTX,y:STOR.bio.y},efish:{x:RTX,y:STOR.batt.y},h2fish:{x:RTX,y:STOR.h2.y},biofish:{x:RTX,y:STOR.bio.y}};
+const GW=118,GH=48;
+const ROAD_G_FAR={x:2,y:STOR.batt.y+BH/2-GH/2};
+const BOAT_G_FAR={x:2,y:STOR.bio.y+BH/2-GH/2};
+const CGW=118,CGH=48;
+const CARGO_G_FAR={x:614,y:STOR.batt.y+BH/2-CGH/2};
+const FISH_G_FAR={x:614,y:STOR.bio.y+BH/2-CGH/2};
+const FGAP=10,TWO_H=2*GH+FGAP;
+const LEFT_FINAL_X=SX-GW-18,LEFT_FINAL_Y0=STOR_MID-TWO_H/2;
+const ROAD_G_FINAL={x:LEFT_FINAL_X,y:LEFT_FINAL_Y0};
+const BOAT_G_FINAL={x:LEFT_FINAL_X,y:LEFT_FINAL_Y0+GH+FGAP};
+const RIGHT_FINAL_X=SX+BW+18;
+const CARGO_G_FINAL={x:RIGHT_FINAL_X,y:LEFT_FINAL_Y0};
+const FISH_G_FINAL={x:RIGHT_FINAL_X,y:LEFT_FINAL_Y0+CGH+FGAP};
+
+const lx=o=>o.x,rx=o=>o.x+(o.w||BW),cy=o=>o.y+(o.h||BH)/2,grx=o=>o.x+(o.w||GW);
+
+const _mk={};
+function marker(col){const id='mk'+col.replace('#','');_mk[col]=id;return id;}
+[C.batt.s,C.h2.s,C.bio.s,C.road.s,C.boat.s,C.cargo.s,C.fish.s].forEach(marker);
+function allDefs(){
+  return '<defs>'+Object.entries(_mk).map(([col,id])=>
+    `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="${col}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>`).join('')+'</defs>';
+}
+function BOX(x,y,w,h,label,col,fs=10.5){
+  const lines=label.split('\n'),n=lines.length;
+  const lh=fs*1.38,th=(n-1)*lh,mcy=y+h/2,sy=mcy-th/2;
+  const txt=lines.map((l,i)=>`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="${fs}" font-weight="500" x="${x+w/2}" y="${sy+i*lh}" text-anchor="middle" dominant-baseline="central" fill="${col.t}">${l}</text>`).join('');
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="${col.f}" stroke="${col.s}" stroke-width="1.5"/>${txt}`;
+}
+function LINE(pts,col){
+  const id=marker(col);
+  const d=pts.map((p,i)=>(i===0?'M':'L')+p[0]+','+p[1]).join(' ');
+  return `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#${id})"/>`;
+}
+const RULES_Y0=SY0+3*(BH+VGAP)+10;
+function makeBalanceRule(topY,title,items,eqText){
+  const BW2=112,BH2=62,GAP=7,total=items.length*BW2+(items.length-1)*GAP;
+  let sx=(720-total)/2+12,o='';
+  o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="9.5" font-weight="500" x="360" y="${topY-5}" text-anchor="middle" fill="#64748B">${title}</text>`;
+  items.forEach(it=>{
+    const bcx=sx+BW2/2;
+    o+=`<rect x="${sx}" y="${topY}" width="${BW2}" height="${BH2}" rx="7" fill="${it.col.f}" stroke="${it.col.s}" stroke-width="1.5"/>`;
+    o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="10" font-weight="600" x="${bcx}" y="${topY+20}" text-anchor="middle" fill="${it.col.t}">${it.label}</text>`;
+    o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="8" x="${bcx}" y="${topY+40}" text-anchor="middle" fill="${it.col.t}" opacity="0.75">${it.sub}</text>`;
+    sx+=BW2+GAP;
+  });
+  const eqY=topY+BH2+12;
+  o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="10" font-weight="300" x="360" y="${eqY}" text-anchor="middle" fill="#1E293B" letter-spacing="0.3">${eqText}</text>`;
+  o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="8.5" x="360" y="${eqY+13}" text-anchor="middle" fill="#64748B" opacity="0.5">∀ t ∈ {1 … 8 760 h}</text>`;
+  return {html:o,bottomY:eqY+26};
+}
+function makeCapRules(topY,caps){
+  const visible=caps.filter(c=>c.show);
+  if(!visible.length) return {html:'',bottomY:topY};
+  const CW=252,CH=48,CGAP=6,total=visible.length*CW+(visible.length-1)*CGAP;
+  let sx=(720-total)/2+12,o='';
+  visible.forEach(c=>{
+    o+=`<rect x="${sx}" y="${topY}" width="${CW}" height="${CH}" rx="7" fill="${c.col.f}" stroke="${c.col.s}" stroke-width="1.3"/>`;
+    o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="9" font-weight="600" x="${sx+CW/2}" y="${topY+15}" text-anchor="middle" fill="${c.col.t}">${c.title}</text>`;
+    o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="9" x="${sx+CW/2}" y="${topY+33}" text-anchor="middle" fill="${c.col.t}">${c.label}</text>`;
+    sx+=CW+CGAP;
+  });
+  o+=`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="8.5" x="360" y="${topY+CH+12}" text-anchor="middle" fill="#64748B" opacity="0.5">∀ t ∈ {1 … 8 760 h}</text>`;
+  return {html:o,bottomY:topY+CH+24};
+}
+
+function scene(f){
+  let arrows='',boxes='';
+  if(f.batt||f.final) boxes+=BOX(STOR.batt.x,STOR.batt.y,BW,BH,'Electricity generation\n+ battery storage',C.batt);
+  if(f.h2||f.final)   boxes+=BOX(STOR.h2.x,STOR.h2.y,BW,BH,'H₂ storage',C.h2);
+  if(f.bio||f.final)  boxes+=BOX(STOR.bio.x,STOR.bio.y,BW,BH,'Biofuel storage',C.bio);
+  if(f.ev)   boxes+=BOX(LTECH.ev.x,LTECH.ev.y,BW,BH,'Electric car',C.road);
+  if(f.h2c)  boxes+=BOX(LTECH.h2c.x,LTECH.h2c.y,BW,BH,'H₂ car',C.road);
+  if(f.bioc) boxes+=BOX(LTECH.bioc.x,LTECH.bioc.y,BW,BH,'Biofuel car',C.road);
+  if(f.arr_ev)   arrows+=LINE([[lx(STOR.batt),cy(STOR.batt)],[rx(LTECH.ev),cy(LTECH.ev)]],C.batt.s);
+  if(f.arr_h2c)  arrows+=LINE([[lx(STOR.h2),cy(STOR.h2)],[rx(LTECH.h2c),cy(LTECH.h2c)]],C.h2.s);
+  if(f.arr_bioc) arrows+=LINE([[lx(STOR.bio),cy(STOR.bio)],[rx(LTECH.bioc),cy(LTECH.bioc)]],C.bio.s);
+  if(f.road_g) boxes+=BOX(ROAD_G_FAR.x,ROAD_G_FAR.y,GW,GH,'Road passenger\nmobility',C.road,9.5);
+  if(f.eboat) boxes+=BOX(LTECH.eboat.x,LTECH.eboat.y,BW,BH,'Electric boat',C.boat);
+  if(f.bboat) boxes+=BOX(LTECH.bboat.x,LTECH.bboat.y,BW,BH,'Biofuel boat',C.boat);
+  if(f.arr_eboat) arrows+=LINE([[lx(STOR.batt),cy(STOR.batt)],[rx(LTECH.eboat),cy(LTECH.eboat)]],C.batt.s);
+  if(f.arr_bboat) arrows+=LINE([[lx(STOR.bio),cy(STOR.bio)],[rx(LTECH.bboat),cy(LTECH.bboat)]],C.bio.s);
+  if(f.boat_g) boxes+=BOX(BOAT_G_FAR.x,BOAT_G_FAR.y,GW,GH,'Boat passenger\nmobility',C.boat,9.5);
+  if(f.h2ship)  boxes+=BOX(RTECH.h2ship.x,RTECH.h2ship.y,BW,BH,'H₂ cargo ship',C.cargo);
+  if(f.biship)  boxes+=BOX(RTECH.biship.x,RTECH.biship.y,BW,BH,'Biofuel cargo ship',C.cargo);
+  if(f.arr_h2ship)  arrows+=LINE([[rx(STOR.h2),cy(STOR.h2)],[lx(RTECH.h2ship),cy(RTECH.h2ship)]],C.h2.s);
+  if(f.arr_biship)  arrows+=LINE([[rx(STOR.bio),cy(STOR.bio)],[lx(RTECH.biship),cy(RTECH.biship)]],C.bio.s);
+  if(f.cargo_g) boxes+=BOX(CARGO_G_FAR.x,CARGO_G_FAR.y,CGW,CGH,'Cargo freight\ntransport',C.cargo,9.5);
+  if(f.efish)   boxes+=BOX(RTECH.efish.x,RTECH.efish.y,BW,BH,'Electric\nfishing boat',C.fish);
+  if(f.h2fish)  boxes+=BOX(RTECH.h2fish.x,RTECH.h2fish.y,BW,BH,'H₂\nfishing boat',C.fish);
+  if(f.biofish) boxes+=BOX(RTECH.biofish.x,RTECH.biofish.y,BW,BH,'Biofuel\nfishing boat',C.fish);
+  if(f.arr_efish)   arrows+=LINE([[rx(STOR.batt),cy(STOR.batt)],[lx(RTECH.efish),cy(RTECH.efish)]],C.batt.s);
+  if(f.arr_h2fish)  arrows+=LINE([[rx(STOR.h2),cy(STOR.h2)],[lx(RTECH.h2fish),cy(RTECH.h2fish)]],C.h2.s);
+  if(f.arr_biofish) arrows+=LINE([[rx(STOR.bio),cy(STOR.bio)],[lx(RTECH.biofish),cy(RTECH.biofish)]],C.bio.s);
+  if(f.fish_g) boxes+=BOX(FISH_G_FAR.x,FISH_G_FAR.y,CGW,CGH,'Fishing freight\ntransport',C.fish,9.5);
+  if(f.pre_final){
+    boxes+=BOX(ROAD_G_FINAL.x,ROAD_G_FINAL.y,GW,GH,'Road passenger\nmobility',C.road,9.5);
+    boxes+=BOX(BOAT_G_FINAL.x,BOAT_G_FINAL.y,GW,GH,'Boat passenger\nmobility',C.boat,9.5);
+    boxes+=BOX(CARGO_G_FINAL.x,CARGO_G_FINAL.y,CGW,CGH,'Cargo freight\ntransport',C.cargo,9.5);
+    boxes+=BOX(FISH_G_FINAL.x,FISH_G_FINAL.y,CGW,CGH,'Fishing freight\ntransport',C.fish,9.5);
+  }
+  if(f.arr_road){
+    const g=ROAD_G_FINAL;
+    arrows+=LINE([[lx(STOR.batt),cy(STOR.batt)-8],[grx(g),cy(g)-8]],C.batt.s);
+    arrows+=LINE([[lx(STOR.h2),cy(STOR.h2)],[grx(g),cy(g)]],C.h2.s);
+    arrows+=LINE([[lx(STOR.bio),cy(STOR.bio)+8],[grx(g),cy(g)+8]],C.bio.s);
+  }
+  if(f.arr_boat){
+    const g=BOAT_G_FINAL;
+    arrows+=LINE([[lx(STOR.batt),cy(STOR.batt)+8],[grx(g),cy(g)-8]],C.batt.s);
+    arrows+=LINE([[lx(STOR.bio),cy(STOR.bio)-8],[grx(g),cy(g)+8]],C.bio.s);
+  }
+  if(f.arr_cargo){
+    const g=CARGO_G_FINAL,gLX=g.x;
+    arrows+=LINE([[rx(STOR.h2),cy(STOR.h2)-8],[gLX,cy(g)-8]],C.h2.s);
+    arrows+=LINE([[rx(STOR.bio),cy(STOR.bio)+8],[gLX,cy(g)+8]],C.bio.s);
+  }
+  if(f.arr_fish){
+    const g=FISH_G_FINAL,gLX=g.x;
+    arrows+=LINE([[rx(STOR.batt),cy(STOR.batt)+8],[gLX,cy(g)-8]],C.batt.s);
+    arrows+=LINE([[rx(STOR.h2),cy(STOR.h2)+8],[gLX,cy(g)]],C.h2.s);
+    arrows+=LINE([[rx(STOR.bio),cy(STOR.bio)-8],[gLX,cy(g)+8]],C.bio.s);
+  }
+  let rulesHTML='',curY=RULES_Y0;
+  if(f.r_road_dem){const r=makeBalanceRule(curY,'Road mobility balance — enforced at every hour of the year',[{label:'EV cars[t]',sub:'electric fleet',col:C.batt},{label:'+ H₂ cars[t]',sub:'hydrogen fleet',col:C.h2},{label:'+ Biofuel[t]',sub:'biofuel fleet',col:C.bio},{label:'= Demand[t]',sub:'pass·km road',col:C.road}],'EV cars[t]  +  H₂ cars[t]  +  Biofuel cars[t]  =  Demand[t]  [pass·km]');rulesHTML+=r.html;curY=r.bottomY+3;}
+  if(f.r_ev||f.r_h2c||f.r_bioc){const r=makeCapRules(curY,[{show:f.r_ev,col:C.batt,title:'Electric car capacity',label:'EV cars[t]  ≤  capacity EV car'},{show:f.r_h2c,col:C.h2,title:'H₂ car capacity',label:'H₂ cars[t]  ≤  capacity H₂ car'},{show:f.r_bioc,col:C.bio,title:'Biofuel car capacity',label:'Biofuel cars[t]  ≤  capacity biofuel car'}]);rulesHTML+=r.html;curY=r.bottomY+3;}
+  if(f.r_boat_dem){const r=makeBalanceRule(curY,'Boat mobility balance — enforced at every hour of the year',[{label:'EV boats[t]',sub:'electric fleet',col:C.batt},{label:'+ Biofuel[t]',sub:'biofuel fleet',col:C.bio},{label:'= Demand[t]',sub:'pass·km boat',col:C.boat}],'EV boats[t]  +  Biofuel boats[t]  =  Demand[t]  [pass·km]');rulesHTML+=r.html;curY=r.bottomY+3;}
+  if(f.r_eboat||f.r_bboat){const r=makeCapRules(curY,[{show:f.r_eboat,col:C.batt,title:'Electric boat capacity',label:'EV boats[t]  ≤  capacity EV boat'},{show:f.r_bboat,col:C.bio,title:'Biofuel boat capacity',label:'Biofuel boats[t]  ≤  capacity biofuel boat'}]);rulesHTML+=r.html;curY=r.bottomY+3;}
+  if(f.r_cargo_dem){const r=makeBalanceRule(curY,'Cargo freight balance — enforced at every hour of the year',[{label:'H₂ ships[t]',sub:'hydrogen fleet',col:C.h2},{label:'+ Biofuel[t]',sub:'biofuel fleet',col:C.bio},{label:'= Demand[t]',sub:'ton·km cargo',col:C.cargo}],'H₂ ships[t]  +  Biofuel ships[t]  =  Demand[t]  [ton·km]');rulesHTML+=r.html;curY=r.bottomY+3;}
+  if(f.r_h2ship||f.r_biship){const r=makeCapRules(curY,[{show:f.r_h2ship,col:C.h2,title:'H₂ cargo ship capacity',label:'H₂ cargo ships[t]  ≤  capacity H₂ cargo ship'},{show:f.r_biship,col:C.bio,title:'Biofuel cargo ship capacity',label:'Biofuel cargo ships[t]  ≤  capacity biofuel cargo ship'}]);rulesHTML+=r.html;curY=r.bottomY+3;}
+  if(f.r_fish_dem){const r=makeBalanceRule(curY,'Fishing freight balance — enforced at every hour of the year',[{label:'EV fish[t]',sub:'electric fleet',col:C.batt},{label:'+ H₂ fish[t]',sub:'hydrogen fleet',col:C.h2},{label:'+ Biofuel[t]',sub:'biofuel fleet',col:C.bio},{label:'= Demand[t]',sub:'ton·km fish',col:C.fish}],'EV fish[t]  +  H₂ fish[t]  +  Biofuel fish[t]  =  Demand[t]  [ton·km]');rulesHTML+=r.html;curY=r.bottomY+3;}
+  if(f.r_efish||f.r_h2fish||f.r_biofish){const r=makeCapRules(curY,[{show:f.r_efish,col:C.batt,title:'EV fishing boat capacity',label:'EV fishing boats[t]  ≤  capacity EV fishing boat'},{show:f.r_h2fish,col:C.h2,title:'H₂ fishing boat capacity',label:'H₂ fishing boats[t]  ≤  capacity H₂ fishing boat'},{show:f.r_biofish,col:C.bio,title:'Biofuel fishing boat capacity',label:'Biofuel fishing boats[t]  ≤  capacity biofuel fishing boat'}]);rulesHTML+=r.html;}
+  boxes+=rulesHTML;
+  return arrows+boxes;
+}
+
+const as={batt:1,h2:1,bio:1};
+const rg={...as,road_g:1},rb={...as,road_g:1,boat_g:1},rc={...as,road_g:1,boat_g:1,cargo_g:1},rf={...as,road_g:1,boat_g:1,cargo_g:1,fish_g:1};
+
+const S=[
+  {l:'Start',f:{},t:''},
+  {l:'Electricity generation + battery storage',f:{batt:1},t:'Energy storage'},
+  {l:'H₂ storage',f:{batt:1,h2:1},t:'Energy storage'},
+  {l:'Biofuel storage',f:{batt:1,h2:1,bio:1},t:'Energy storage'},
+  {l:'Electric car',f:{...as,ev:1},t:'Road passenger mobility — technologies'},
+  {l:'Storage → electric car',f:{...as,ev:1,arr_ev:1},t:'Road passenger mobility'},
+  {l:'H₂ car',f:{...as,ev:1,arr_ev:1,h2c:1},t:'Road passenger mobility — technologies'},
+  {l:'Storage → H₂ car',f:{...as,ev:1,arr_ev:1,h2c:1,arr_h2c:1},t:'Road passenger mobility'},
+  {l:'Biofuel car',f:{...as,ev:1,arr_ev:1,h2c:1,arr_h2c:1,bioc:1},t:'Road passenger mobility — technologies'},
+  {l:'Storage → biofuel car',f:{...as,ev:1,arr_ev:1,h2c:1,arr_h2c:1,bioc:1,arr_bioc:1},t:'Road passenger mobility'},
+  {l:'Road passenger mobility → grouped',f:{...rg},t:''},
+  {l:'Road balance rule',f:{...rg,r_road_dem:1},t:'Road passenger mobility — constraints'},
+  {l:'Capacity — EV car',f:{...rg,r_road_dem:1,r_ev:1},t:'Road constraints'},
+  {l:'Capacity — H₂ car',f:{...rg,r_road_dem:1,r_ev:1,r_h2c:1},t:'Road constraints'},
+  {l:'Capacity — Biofuel car',f:{...rg,r_road_dem:1,r_ev:1,r_h2c:1,r_bioc:1},t:'Road constraints'},
+  {l:'Electric boat',f:{...rg,eboat:1},t:'Boat passenger mobility — technologies'},
+  {l:'Storage → electric boat',f:{...rg,eboat:1,arr_eboat:1},t:'Boat passenger mobility'},
+  {l:'Biofuel boat',f:{...rg,eboat:1,arr_eboat:1,bboat:1},t:'Boat passenger mobility — technologies'},
+  {l:'Storage → biofuel boat',f:{...rg,eboat:1,arr_eboat:1,bboat:1,arr_bboat:1},t:'Boat passenger mobility'},
+  {l:'Boat passenger mobility → grouped',f:{...rb},t:''},
+  {l:'Boat balance rule',f:{...rb,r_boat_dem:1},t:'Boat passenger mobility — constraints'},
+  {l:'Capacity — EV boat',f:{...rb,r_boat_dem:1,r_eboat:1},t:'Boat constraints'},
+  {l:'Capacity — Biofuel boat',f:{...rb,r_boat_dem:1,r_eboat:1,r_bboat:1},t:'Boat constraints'},
+  {l:'H₂ cargo ship',f:{...rb,h2ship:1},t:'Cargo freight transport — technologies'},
+  {l:'Storage → H₂ cargo ship',f:{...rb,h2ship:1,arr_h2ship:1},t:'Cargo freight transport'},
+  {l:'Biofuel cargo ship',f:{...rb,h2ship:1,arr_h2ship:1,biship:1},t:'Cargo freight transport — technologies'},
+  {l:'Storage → biofuel cargo ship',f:{...rb,h2ship:1,arr_h2ship:1,biship:1,arr_biship:1},t:'Cargo freight transport'},
+  {l:'Cargo freight transport → grouped',f:{...rc},t:''},
+  {l:'Cargo freight balance rule',f:{...rc,r_cargo_dem:1},t:'Cargo freight transport — constraints'},
+  {l:'Capacity — H₂ cargo ship',f:{...rc,r_cargo_dem:1,r_h2ship:1},t:'Cargo constraints'},
+  {l:'Capacity — Biofuel cargo ship',f:{...rc,r_cargo_dem:1,r_h2ship:1,r_biship:1},t:'Cargo constraints'},
+  {l:'Electric fishing boat',f:{...rc,efish:1},t:'Fishing freight transport — technologies'},
+  {l:'Storage → electric fishing boat',f:{...rc,efish:1,arr_efish:1},t:'Fishing freight transport'},
+  {l:'H₂ fishing boat',f:{...rc,efish:1,arr_efish:1,h2fish:1},t:'Fishing freight transport — technologies'},
+  {l:'Storage → H₂ fishing boat',f:{...rc,efish:1,arr_efish:1,h2fish:1,arr_h2fish:1},t:'Fishing freight transport'},
+  {l:'Biofuel fishing boat',f:{...rc,efish:1,arr_efish:1,h2fish:1,arr_h2fish:1,biofish:1},t:'Fishing freight transport — technologies'},
+  {l:'Storage → biofuel fishing boat',f:{...rc,efish:1,arr_efish:1,h2fish:1,arr_h2fish:1,biofish:1,arr_biofish:1},t:'Fishing freight transport'},
+  {l:'Fishing freight transport → grouped',f:{...rf},t:''},
+  {l:'Fishing freight balance rule',f:{...rf,r_fish_dem:1},t:'Fishing freight transport — constraints'},
+  {l:'Capacity — EV fishing boat',f:{...rf,r_fish_dem:1,r_efish:1},t:'Fishing constraints'},
+  {l:'Capacity — H₂ fishing boat',f:{...rf,r_fish_dem:1,r_efish:1,r_h2fish:1},t:'Fishing constraints'},
+  {l:'Capacity — Biofuel fishing boat',f:{...rf,r_fish_dem:1,r_efish:1,r_h2fish:1,r_biofish:1},t:'Fishing constraints'},
+  {l:'Groups move close to storages',f:{...as,pre_final:1},t:'Full transport model'},
+  {l:'Storages → Road passenger mobility',f:{...as,pre_final:1,arr_road:1},t:'Full transport model'},
+  {l:'Storages → Boat passenger mobility',f:{...as,pre_final:1,arr_road:1,arr_boat:1},t:'Full transport model'},
+  {l:'Storages → Cargo freight transport',f:{...as,pre_final:1,arr_road:1,arr_boat:1,arr_cargo:1},t:'Full transport model'},
+  {l:'Storages → Fishing freight transport',f:{...as,pre_final:1,arr_road:1,arr_boat:1,arr_cargo:1,arr_fish:1},t:'Full transport model'},
+];
+
+const N=S.length;let step=0;
+function render(){
+  const st=S[step];
+  const title=st.t?`<text font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="11" font-weight="500" x="360" y="14" text-anchor="middle" fill="#64748B">${st.t}</text>`:'';
+  document.getElementById('sv').innerHTML=allDefs()+title+scene(st.f);
+  document.getElementById('dots').innerHTML=Array.from({length:N},(_,i)=>`<div class="dot${i===step?' on':''}"></div>`).join('');
+  document.getElementById('slbl').textContent=`${step+1} / ${N} — ${st.l}`;
+  document.getElementById('bp').disabled=step===0;
+  document.getElementById('bn').disabled=step===N-1;
+}
+function go(d){step=Math.max(0,Math.min(N-1,step+d));render();}
+render();
+</script>
+</body>
+</html>
